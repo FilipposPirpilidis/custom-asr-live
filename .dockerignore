@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!requirements-gateway.txt
+!custom_asr/
+!custom_asr/**
+**/__pycache__

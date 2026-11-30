@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Custom ASR Live</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><main>
+<header><h1 id="model-title">Custom ASR Live</h1><p>Test live transcription with your Mac microphone.</p></header>
+<section class="panel" aria-label="Test controls">
+<div class="status"><span id="dot"></span><span id="status" role="status">Checking server…</span></div>
+<label>API token <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your server token"></label>
+<div class="options">
+<label id="language-option" hidden>Language prompt<select id="language"><option value="auto">Automatic — Greek + English test</option><option value="el">Greek prompt</option><option value="en">English prompt</option></select></label>
+<label>Finish a segment<select id="mode"><option value="manual">When I press Finish</option><option value="auto">After a pause (0.8 seconds)</option></select></label>
+
+</div>
+<p id="hint" class="muted"></p>
+<div class="actions"><button id="start" disabled>Start microphone</button><button id="finish" class="secondary" disabled>Finish</button><button id="cancel" class="quiet" disabled>Cancel</button><div class="meter" aria-label="Microphone level"><div id="level"></div></div></div>
+<p id="error" role="alert" hidden></p>
+</section>
+<section class="panel transcript-panel"><div class="section-title"><h2>Live transcript</h2><span id="badge">Ready for a test</span></div><p id="placeholder" class="muted">Your words will appear here.</p><div id="transcript" aria-live="polite" aria-atomic="true"></div>
+<div class="metrics"><span>Decode <strong id="latency">—</strong></span><span>Audio backlog <strong id="backlog">—</strong></span><span>Audio sent <strong id="duration">—</strong></span></div>
+</section>
+<section><div class="section-title"><h2>Previous tests</h2><button id="clear" class="quiet">Clear</button></div><div id="history"><p class="muted">Finished tests stay on this page so you can compare them.</p></div></section>
+<footer>Audio is sent only to this ASR server. This page does not save recordings or transcripts to disk; test history disappears when you reload. Microphone permission is required. Experimental recognition can omit or change words.</footer>
+</main><script type="module" src="/static/app.js"></script></body></html>

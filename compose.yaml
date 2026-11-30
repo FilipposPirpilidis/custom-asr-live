@@ -1,0 +1,22 @@
+services:
+  asr-api:
+    build: .
+    user: "${ASR_DOCKER_UID:-501}:${ASR_DOCKER_GID:-20}"
+    ports:
+      - "${ASR_BIND_ADDRESS:-127.0.0.1}:${ASR_API_PORT:-8769}:8080"
+    environment:
+      ASR_WORKER_URL: http://host.docker.internal:8768
+      ASR_TOKEN_FILE: /run/secrets/asr_token
+    secrets:
+      - asr_token
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+secrets:
+  asr_token:
+    file: .secrets/asr-token
