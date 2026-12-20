@@ -1,33 +1,82 @@
 # Custom ASR Live
 
-An authenticated speech-to-text server for Apple Silicon Macs. Run Parakeet Ultra or Sophea-Canary with a browser microphone or a HomeBuddy Custom ASR client. Each worker loads one model and accepts one active WebSocket session at a time.
+Self-host speech recognition on an **Apple Silicon Mac**. HomeBuddy or the included browser page streams microphone audio to your Mac and receives partial and final transcripts. The worker runs one model and serves one live session at a time. No shared API key or external speech service is required.
+
+```text
+HomeBuddy / browser  ── PCM audio ──►  Mac worker  ──►  selected MLX model
+                     ◄── partial and final text ─────┘
+```
+
+This is the speech service, not an insight generator. HomeBuddy can forward text separately to ProactiveAI. Local transcription does not make downstream AI services offline.
 
 ## Quick start
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on an Apple Silicon Mac. From this repository's directory, run:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git on macOS. Run these commands in Terminal. The initial setup needs internet access for dependencies and model weights.
+
+### 1. Clone and generate your own token
 
 ```sh
+git clone --branch feature/self-hosted-models https://github.com/FilipposPirpilidis/custom-asr-live.git
+cd custom-asr-live
 uv sync --locked --python 3.12
 .venv/bin/python scripts/create-token.py
-/bin/sh scripts/start-worker.sh parakeet-ultra
 ```
 
-Or start Sophea for Greek:
+The script generates 32 random bytes, writes a URL-safe token to `.secrets/asr-token` with owner-only permissions (`0600`), and never prints it. Running the command again keeps your existing token. Do not copy another installation’s `.secrets` directory.
+
+### 2. Start the worker
+
+For **Cohere Transcribe 2 Nano**, install its isolated runtime and download its weights once, then start the server:
+
+```sh
+/bin/sh scripts/setup-cohere.sh
+/bin/sh scripts/start-worker.sh cohere
+```
+
+Keep this Terminal open. The setup script installs a [pinned MLX Audio build](https://github.com/Neywa-Labs/mlx-audio/tree/972abd575e6ac0e52026c4ced37bca1624ca50c7) under `.cache/cohere-runtime/`. It does not replace the version in `.venv`. The other three engines do not need this step.
+
+### 3. Check readiness and authentication
+
+Open a second Terminal in the checkout. The default listener accepts connections only from this Mac.
+
+```sh
+curl -fsS http://127.0.0.1:8768/health
+```
+
+Wait for `ready: true`, `browser_auth_required: true` and the selected engine in `available_models`. Health is public; use this additional check to confirm that your token works without printing it:
+
+```sh
+.venv/bin/python - <<'PY'
+from pathlib import Path
+import httpx
+with httpx.Client(base_url="http://127.0.0.1:8768", trust_env=False) as client:
+    if client.get("/v1/models").status_code != 401:
+        raise SystemExit("Expected a 401 without a token")
+    token = Path(".secrets/asr-token").read_text().strip()
+    result = client.get("/v1/models", headers={"Authorization": "Bearer " + token})
+    result.raise_for_status()
+    print("Authenticated:", result.json()["models"][0]["id"])
+PY
+```
+
+## Choose a model
+
+Stop the foreground worker with **Ctrl+C** before switching. Replace `MODEL` in `/bin/sh scripts/start-worker.sh MODEL` with one key below. With no argument, the script uses `ASR_MODEL` or defaults to `parakeet-ultra` for compatibility.
+
+| Worker key | Checkpoint | Language and streaming |
+| --- | --- | --- |
+| `cohere` | [Cohere Transcribe 2 Nano, 6-bit](https://huggingface.co/nativ-community/cohere-transcribe-2.0-nano-6bit) | `auto`, `el`, `en`. Re-decodes the segment; run the setup script first. |
+| `sophea-canary` | [Sophea-Canary BF16](https://huggingface.co/KIEFERSA/Sophea-Canary-ASR-mlx) | Greek by default. Set `ASR_SOPHEA_LANGUAGE=en` for English. Re-decodes the segment. |
+| `nemotron-unified` | [Nemotron Labs Unified ASR 0.6B BF16](https://huggingface.co/mlx-community/nemotron-labs-unified-asr-0.6b-bf16) | Incremental decoding with `auto`, `el`, `en` prompts. |
+| `parakeet-ultra` | [Parakeet Ultra FP16](https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16) | Automatic language detection. Re-decodes the segment. |
+
+For example, to serve Greek with Sophea:
 
 ```sh
 ASR_SOPHEA_LANGUAGE=el /bin/sh scripts/start-worker.sh sophea-canary
 ```
 
-Use `ASR_SOPHEA_LANGUAGE=en` for English. Parakeet detects the language automatically. Press **Ctrl+C** to stop the worker, then run the other model's command to switch. Omitting the model defaults to Parakeet Ultra.
-
-The first start downloads the chosen checkpoint from Hugging Face, then loads and warms the model. Later launches reuse the cache in `.cache/models/`. Allow roughly 1.3 GB for Parakeet or 2 GB for Sophea. To pre-download either model without starting a worker:
-
-```sh
-.venv/bin/python -m custom_asr.download parakeet-ultra
-.venv/bin/python -m custom_asr.download sophea-canary
-```
-
-After download, set `HF_HUB_OFFLINE=1` to use only the local cache. Set `ASR_MODEL_CACHE` to use a different cache directory.
+Each engine uses a pinned checkpoint. The first launch downloads missing weights to `.cache/models/`. Use `ASR_MODEL_CACHE` to change the weight cache. To prefetch an engine without starting the server, run `.venv/bin/python -m custom_asr.download MODEL`. After setup and download, `HF_HUB_OFFLINE=1` restricts model loading to cached files. For every engine, replace provisional text with the latest partial; do not concatenate revisions.
 
 ## Test with your microphone
 
@@ -43,9 +92,14 @@ Keep the worker Terminal open while you test. When Uvicorn prints `Application s
 
 ## Connect HomeBuddy
 
-Run on the Mac's LAN address with `ASR_HOST=0.0.0.0 /bin/sh scripts/start-worker.sh sophea-canary`. The default port is `8768`, configurable with `ASR_PORT`. Use your **Mac's LAN IP** as the server address from your iPhone, then paste your own generated token and select **Test connection**. Choose Custom ASR in the standalone HomeBuddy feature you want to use.
+1. For a phone on another device, use a trusted HTTPS reverse proxy or private tunnel with WebSocket upgrades to the loopback worker. Do not forward the unencrypted worker port to the internet. The browser microphone requires localhost or HTTPS.
+2. In HomeBuddy’s **Custom ASR** settings enter your server address and port. Use the public-facing port of your secure proxy, not the loopback address of the phone. The native worker defaults to `8768` (`ASR_PORT`); `ASR_HOST` selects the bind address.
+3. On the Mac, copy the token using `pbcopy < .secrets/asr-token`. Paste it into the token field, choose **Test connection**, then select **Custom ASR** for the feature you want. Clear the clipboard after use. Never put tokens in URLs, screenshots or issues.
+4. Close any browser microphone session before using HomeBuddy. The worker accepts one active stream.
 
-The default listener is loopback only. LAN HTTP carries audio and credentials in cleartext. For remote access use your own HTTPS reverse proxy or tunnel that supports WebSocket upgrades. The browser microphone requires localhost or HTTPS.
+### Rotate a token
+
+Stop the worker and any gateway. Move the old token to a secure location outside the checkout, rerun `.venv/bin/python scripts/create-token.py`, restart, and update each client. If a custom `ASR_TOKEN_FILE` or `ASR_TOKEN` is set, update that source instead. The standard setup uses neither shell override.
 
 The worker accepts bearer-authenticated native clients at `/v1/asr/stream`. Read the [API reference](API.md) for the audio framing, partial/final events, and the client handshake.
 
@@ -56,16 +110,16 @@ The worker accepts bearer-authenticated native clients at `/v1/asr/stream`. Read
 From a local checkout, install a system LaunchDaemon that runs as your macOS user. The installer downloads the selected model before switching the job.
 
 ```sh
-ASR_HOST=0.0.0.0 /bin/bash scripts/install-asr-boot.sh sophea-canary
+/bin/bash scripts/install-asr-boot.sh sophea-canary
 /bin/bash scripts/switch-model.sh parakeet
 /bin/bash scripts/switch-model.sh sophea
 ```
 
-A successful switch becomes the model used at the next boot. The switch keeps the configured host, port, and Sophea language. Check status with `sudo launchctl print system/local.custom-asr-live` and read `.run/boot-worker.log` for worker output. Restart with `sudo launchctl kickstart -k system/local.custom-asr-live`.
+All four worker keys are supported. Prepare Cohere before selecting it. A successful switch becomes the model used at the next boot. The switch keeps the configured host, port, and Sophea language. Check status with `sudo launchctl print system/local.custom-asr-live` and read `.run/boot-worker.log` for worker output. Restart with `sudo launchctl kickstart -k system/local.custom-asr-live`.
 
 ### Docker API gateway
 
-On an Apple Silicon Mac with Docker Desktop running, `ASR_MODEL=sophea-canary ./start-asr.sh` starts the native worker and the Docker gateway at [port 8769](http://127.0.0.1:8769/). Use `ASR_MODEL=parakeet-ultra` to select Parakeet, and stop the stack with `./stop-asr.sh` before switching. The gateway uses the same token file. MLX inference runs on macOS. Docker hosts the HTTP and WebSocket gateway.
+On an Apple Silicon Mac with Docker Desktop running, `ASR_MODEL=sophea-canary ./start-asr.sh` starts the native worker and the Docker gateway at [port 8769](http://127.0.0.1:8769/). Set `ASR_MODEL` to any key above (prepare Cohere first), and stop the stack with `./stop-asr.sh` before switching. The gateway uses the same token file. MLX inference runs on macOS. Docker hosts the HTTP and WebSocket gateway.
 
 ## Model credits
 
@@ -73,8 +127,10 @@ On an Apple Silicon Mac with Docker Desktop running, `ASR_MODEL=sophea-canary ./
 | --- | --- | --- |
 | Parakeet Ultra FP16 | Automatic multilingual recognition, including Greek and English | [MLX conversion](https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16) of [Moondream Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), CC BY 4.0 |
 | Sophea‑Canary BF16 | Greek or English, selected on the server | [KIEFERSA MLX checkpoint](https://huggingface.co/KIEFERSA/Sophea-Canary-ASR-mlx), based on [NVIDIA Canary‑1B‑v2](https://huggingface.co/nvidia/canary-1b-v2), CC BY 4.0 |
+| Cohere Transcribe 2 Nano 6-bit | Automatic, Greek or English | [nativ-community MLX checkpoint and license](https://huggingface.co/nativ-community/cohere-transcribe-2.0-nano-6bit) |
+| NVIDIA Nemotron Labs Unified ASR 0.6B BF16 | Incremental decoding with automatic, Greek or English prompts | [mlx-community checkpoint and license](https://huggingface.co/mlx-community/nemotron-labs-unified-asr-0.6b-bf16) |
 
-The linked licenses apply to the model weights, which download from their respective repositories. The lockfile pins the runtime, and the engine pins the two checkpoint revisions above. Users of the existing `nemotron-unified` backend can still select it explicitly. Its [weight license](https://huggingface.co/mlx-community/nemotron-labs-unified-asr-0.6b-bf16) applies separately.
+Review the model cards linked above for all four weight licenses and any usage restrictions. The repository does not include model weights, a personal token, or recordings.
 
 ## Checks
 

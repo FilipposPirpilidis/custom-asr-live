@@ -1,6 +1,14 @@
-*
+**
 !Dockerfile
 !requirements-gateway.txt
 !custom_asr/
-!custom_asr/**
-**/__pycache__
+custom_asr/**
+!custom_asr/__init__.py
+!custom_asr/auth.py
+!custom_asr/gateway.py
+!custom_asr/static/
+custom_asr/static/**
+!custom_asr/static/app.js
+!custom_asr/static/index.html
+!custom_asr/static/pcm-worklet.js
+!custom_asr/static/style.css

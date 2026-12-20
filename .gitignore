@@ -16,3 +16,26 @@ __pycache__/
 *.key
 *.safetensors
 *.npz
+# Never package personal captures, speaker profiles or credentials.
+*.npy
+*.m4a
+*.flac
+*.aiff
+*.mp3
+*.aac
+*.pcm
+*.caf
+*.opus
+*.db
+*.sqlite*
+*.jsonl
+*.token
+*.env
+asr-token*
+credentials.json
+recordings/
+captures/
+transcripts/
+voiceprints/
+*.pre-*
+*.bak

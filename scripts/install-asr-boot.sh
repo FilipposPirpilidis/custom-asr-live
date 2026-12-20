@@ -4,8 +4,9 @@ cd "$(dirname "$0")/.."
 
 case "${1:-parakeet-ultra}" in
     sophea|sophea-canary) model=sophea-canary ;;
+    nemotron-unified|cohere) model=$1 ;;
     parakeet|parakeet-ultra) model=parakeet-ultra ;;
-    *) echo "Usage: $0 [sophea-canary|parakeet-ultra]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [sophea-canary|parakeet-ultra|nemotron-unified|cohere]" >&2; exit 2 ;;
 esac
 if (( EUID == 0 )); then
     echo "Run this as your macOS user. The script uses sudo to install the service." >&2
@@ -19,6 +20,10 @@ fi
 python="$PWD/.venv/bin/python"
 if [[ ! -x "$python" ]]; then
     echo "Run uv sync --locked --python 3.12 first." >&2
+    exit 1
+fi
+if [[ "$model" == cohere && ! -d .cache/cohere-runtime/mlx_audio/stt/models/cohere_asr_v2 ]]; then
+    echo "Run /bin/sh scripts/setup-cohere.sh before installing Cohere." >&2
     exit 1
 fi
 label=local.custom-asr-live

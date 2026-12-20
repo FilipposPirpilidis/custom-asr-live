@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 if [ "$#" -gt 1 ]; then
-    echo "Usage: $0 [sophea-canary|parakeet-ultra]" >&2
+    echo "Usage: $0 [sophea-canary|parakeet-ultra|nemotron-unified|cohere]" >&2
     exit 2
 fi
 if [ ! -x ./.venv/bin/python ]; then

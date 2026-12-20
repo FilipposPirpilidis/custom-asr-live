@@ -27,7 +27,7 @@ Authenticated discovery. Returns the loaded model first, followed by any legacy 
 {"type":"start","audio_format":"pcm_s16le","sample_rate":16000,"channels":1,"mode":"manual","silence_ms":800}
 ```
 
-Omit `model` and `language` to use the worker settings. Parakeet Ultra and Sophea accept `nemotron-unified` as a compatibility alias for older HomeBuddy clients. Parakeet uses automatic multilingual recognition. Sophea uses the server’s `ASR_SOPHEA_LANGUAGE`. Omitted mode defaults to `auto`; use `manual` for hold-to-speak. `silence_ms` must be an integer 300–3000. The `ready` event identifies the actual checkpoint.
+Omit `model` and `language` to use the worker settings. Cohere, Parakeet Ultra and Sophea accept `nemotron-unified` as a compatibility alias for older HomeBuddy clients. Cohere and Nemotron accept `auto`, `el` or `en` as the language hint. Parakeet uses automatic multilingual recognition. Sophea uses the server’s `ASR_SOPHEA_LANGUAGE`. Omitted mode defaults to `auto`; use `manual` for hold-to-speak. `silence_ms` must be an integer 300–3000. The `ready` event identifies the actual checkpoint.
 
 ```json
 {"type":"ready","model":"beshkenadze/parakeet-ultra-mlx-fp16","frame_bytes":640,"mode":"manual","decoding":"buffered-streaming"}
@@ -44,7 +44,7 @@ A partial is the **complete current segment**, not a text delta. Replace that se
 
 `reason` is `partial`, `silence`, `segment_limit`, or `finish`.
 - `endpoint`: auto-mode silence boundary after a final; the socket stays open for further speech.
-- A `segment_limit` final commits part of an ongoing utterance. Parakeet uses a 20-second cap. Sophea prefers a short pause after eight seconds and caps the segment at twelve seconds. The session stays open.
+- A `segment_limit` final commits part of an ongoing utterance. Cohere, Nemotron and Parakeet use a 20-second cap. Sophea prefers a short pause after eight seconds and caps the segment at twelve seconds. The session stays open.
 - `done`: Finish completed. No more transcripts; socket closes normally.
 - `cancelled`: Cancel completed; discard the uncommitted segment.
 - `error`: contains `code` and optionally `message`; socket then closes. Codes include `busy`, `not_ready`, `ValueError`, timeout/queue errors, `inference_failed`, and gateway `worker_unavailable`. Do not automatically replay an entire utterance after an ambiguous disconnect; that can duplicate downstream requests.
