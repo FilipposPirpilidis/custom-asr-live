@@ -127,6 +127,8 @@ On an Apple Silicon Mac with Docker Desktop running, `ASR_MODEL=sophea-canary ./
 | --- | --- | --- |
 | Parakeet Ultra FP16 | Automatic multilingual recognition, including Greek and English | [MLX conversion](https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16) of [Moondream Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), CC BY 4.0 |
 | Sophea‑Canary BF16 | Greek or English, selected on the server | [KIEFERSA MLX checkpoint](https://huggingface.co/KIEFERSA/Sophea-Canary-ASR-mlx), based on [NVIDIA Canary‑1B‑v2](https://huggingface.co/nvidia/canary-1b-v2), CC BY 4.0 |
+| Cohere Transcribe 2 Nano 6-bit | Automatic, Greek or English | [nativ-community MLX checkpoint and license](https://huggingface.co/nativ-community/cohere-transcribe-2.0-nano-6bit) |
+| NVIDIA Nemotron Labs Unified ASR 0.6B BF16 | Incremental decoding with automatic, Greek or English prompts | [mlx-community checkpoint and license](https://huggingface.co/mlx-community/nemotron-labs-unified-asr-0.6b-bf16) |
 
 Review the model cards linked above for all four weight licenses and any usage restrictions. The repository does not include model weights, a personal token, or recordings.
 
