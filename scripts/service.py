@@ -82,8 +82,8 @@ def stop_worker(item):
 
 def start():
     model = os.getenv('ASR_MODEL', 'parakeet-ultra')
-    if model not in ('sophea-canary', 'parakeet-ultra', 'nemotron-unified'):
-        raise RuntimeError('Choose sophea-canary, parakeet-ultra or nemotron-unified.')
+    if model not in ('sophea-canary', 'parakeet-ultra', 'nemotron-unified', 'cohere'):
+        raise RuntimeError('Choose cohere, sophea-canary, parakeet-ultra or nemotron-unified.')
     if os.getenv('ASR_HOST', '127.0.0.1') != '127.0.0.1' or os.getenv('ASR_PORT', '8768') != '8768':
         raise RuntimeError('The Docker start script expects the worker at 127.0.0.1:8768.')
     if os.getenv('ASR_TOKEN') or os.getenv('ASR_TOKEN_FILE'):

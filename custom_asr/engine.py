@@ -12,6 +12,7 @@ SUPPORTED_LANGUAGE_PROMPTS = ("auto", "el", "en")
 class UnifiedEngine:
     model_id = "mlx-community/nemotron-labs-unified-asr-0.6b-bf16"
     key = LEGACY_ENGINE
+    revision = "bd8075b880acf9884ea05570be5152dc81fd6833"
     language_prompts = SUPPORTED_LANGUAGE_PROMPTS
     decoding = "buffered-streaming"
     interval_samples = 8000
@@ -19,7 +20,7 @@ class UnifiedEngine:
     @classmethod
     def download(cls):
         from huggingface_hub import snapshot_download
-        return snapshot_download(cls.model_id, cache_dir=os.getenv("ASR_MODEL_CACHE", ".cache/models"))
+        return snapshot_download(cls.model_id, revision=cls.revision, cache_dir=os.getenv("ASR_MODEL_CACHE", ".cache/models"))
 
     def load(self):
         from mlx_audio.stt import load
@@ -159,7 +160,47 @@ class SopheaCanaryEngine(ParakeetUltraEngine):
         return re.sub(r"σ\b", "ς", text) if self.language == "el" else text
 
 
+class CohereEngine(ParakeetUltraEngine):
+    key = "cohere"
+    model_id = "nativ-community/cohere-transcribe-2.0-nano-6bit"
+    revision = "b4962a7abc437c0664c56d85ea91719d0ca160e7"
+    model_files = ("config.json", "generation_config.json", "model.safetensors",
+                   "model.safetensors.index.json", "processor_config.json", "special_tokens_map.json",
+                   "tokenizer.json", "tokenizer_config.json", "alignment_tokenizer/tokenizer.json",
+                   "alignment_tokenizer/tokenizer_config.json")
+    language_prompts = SUPPORTED_LANGUAGE_PROMPTS
+    language = "auto"
+
+    def configure_language(self, language):
+        if language not in self.language_prompts:
+            raise ValueError("Cohere language must be auto, el or en")
+        self.language = language
+
+    def load(self):
+        import sys
+        runtime = Path(__file__).resolve().parents[1] / ".cache" / "cohere-runtime"
+        if not (runtime / "mlx_audio/stt/models/cohere_asr_v2").is_dir():
+            raise RuntimeError("Run /bin/sh scripts/setup-cohere.sh before starting Cohere")
+        if "mlx_audio" in sys.modules:
+            raise RuntimeError("Start Cohere in a fresh worker process")
+        sys.path.insert(0, str(runtime))
+        import mlx.core as mx
+        from mlx_audio.stt import load
+        self.model = load(str(self.download()))
+        self.array = mx.array
+        self.transcribe(bytes(32000))
+
+    def transcribe(self, pcm):
+        if not pcm:
+            return ""
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+        if len(samples) < 16000:
+            samples = np.pad(samples, (0, 16000 - len(samples)))
+        return self.model.generate(self.array(samples), language=self.language).text.strip()
+
+
 ENGINES = {
+    CohereEngine.key: CohereEngine,
     ParakeetUltraEngine.key: ParakeetUltraEngine,
     SopheaCanaryEngine.key: SopheaCanaryEngine,
     UnifiedEngine.key: UnifiedEngine,
