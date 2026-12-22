@@ -31,19 +31,55 @@ def test_cohere(monkeypatch):
     assert engine.transcribe(b"") == ""
 
 
+def test_default_greek(monkeypatch):
+    monkeypatch.delenv("ASR_MODEL", raising=False)
+    engine = configured_engine()
+    assert engine.key == "cohere-greek"
+    assert engine.model_id == "Petrouil/cohere-transcribe-2.0-nano-greek"
+    assert engine.revision == "f3802b55803913a14cb51a17a35ace18e2ae2881"
+    assert "nemotron-unified" in engine.legacy_model_keys
+    assert ENGINES["parakeet-ultra"].key == "parakeet-ultra"
+
+
+def test_greek_setup_rejects_bad_source(tmp_path, monkeypatch):
+    monkeypatch.setenv("ASR_MODEL_CACHE", str(tmp_path))
+    source = tmp_path / "source"
+    source.mkdir()
+    greek = ENGINES["cohere-greek"]
+    for name in greek.model_files:
+        (source / name).write_bytes(b"corrupt")
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda *a, **kw: source)
+    with pytest.raises(ValueError, match="SHA-256"):
+        greek.download()
+    assert list(tmp_path.iterdir()) == [source]
+    with pytest.raises(RuntimeError, match="setup-cohere.sh"):
+        greek().checkpoint()
+
+
 def test_pinned_models():
-    assert set(ENGINES) == {"cohere", "nemotron-unified", "sophea-canary", "parakeet-ultra"}
+    assert set(ENGINES) == {"cohere-greek", "cohere", "nemotron-unified", "sophea-canary", "parakeet-ultra"}
     for key, engine in ENGINES.items():
         assert key == engine.key and len(engine.revision) == 40
+
+
+def test_public_model_tables():
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text()
+    choices = readme.split("## Choose a model")[1].split("\n## ")[0]
+    credits = readme.split("## Model credits")[1].split("\n## ")[0]
+    for key, engine in ENGINES.items():
+        link = f"https://huggingface.co/{engine.model_id})"
+        assert any(row.startswith(f"| `{key}` |") and link in row for row in choices.splitlines())
+        assert link in credits
 
 
 def test_cohere_launchers():
     root = Path(__file__).resolve().parents[1]
     for name in ("start-worker.sh", "switch-model.sh", "install-asr-boot.sh", "service.py"):
         text = (root / "scripts" / name).read_text()
-        assert "cohere" in text and "nemotron-unified" in text
+        assert "cohere-greek" in text and "cohere" in text and "nemotron-unified" in text
     assert "cohere_asr_v2" in (root / "scripts/setup-cohere.sh").read_text()
-    assert "cohere" in (root / "custom_asr/static/app.js").read_text()
+    assert "cohere-greek" in (root / "custom_asr/static/app.js").read_text()
 
 
 def test_personal_token(tmp_path, monkeypatch):

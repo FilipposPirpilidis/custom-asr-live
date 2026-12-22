@@ -10,18 +10,24 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from .engine import DEFAULT_ENGINE, MODEL, SUPPORTED_LANGUAGE_PROMPTS, configured_engine
+from .engine import ParakeetUltraEngine, MODEL, SUPPORTED_LANGUAGE_PROMPTS, configured_engine
 from .session import Session
 from .auth import configured_token, validate_configuration, websocket_authorized, http_authorized
 
 log = logging.getLogger("uvicorn.error")
 
+def adaptive_samples(seconds, queued_frames):
+    """Allow twice the decode time or pending audio, clamped to 0.5–1.5 s."""
+    return min(24000, max(8000, round(seconds * 32000), queued_frames * 640))
+
+
 def create_app(engine=None):
     if engine is None:
         engine = configured_engine()
     model_id = getattr(engine, "model_id", MODEL)
-    model_key = getattr(engine, "key", DEFAULT_ENGINE)
+    model_key = getattr(engine, "key", ParakeetUltraEngine.key)
     is_sophea = model_key == "sophea-canary"
+    fast_manual = model_key in ("cohere", "cohere-greek") and os.getenv("ASR_COHERE_FAST", "1") == "1"
     accepted_model_keys = (model_key, *getattr(engine, "legacy_model_keys", ()))
     language_prompts = getattr(engine, "language_prompts", SUPPORTED_LANGUAGE_PROMPTS)
     decoder = getattr(engine, "decoding", "buffered-streaming")
@@ -55,6 +61,7 @@ def create_app(engine=None):
     @app.get("/health")
     async def health():
         return dict(browser_auth_required=bool(configured_token()), ready=ready, busy=busy,
+                    cohere_fast_manual=ready and fast_manual,
                     model=model_id, available_models=[model_key], decoding=decoder,
                     available_decoders=[decoder], target_languages=["el", "en"], language_prompts=language_prompts)
 
@@ -95,12 +102,14 @@ def create_app(engine=None):
             if hasattr(engine, "configure_language"):
                 await run(engine.configure_language, config.get("language", "auto"))
             session = Session(config.get("mode", "auto"), config.get("silence_ms", 800),
-                              short_segments=is_sophea)
-            session.decode_interval_samples = getattr(engine, "interval_samples", 48000)
+                              short_segments=is_sophea, finalize_on_pause=fast_manual)
+            fast = session.finalize_on_pause
+            last_partial = None
+            session.decode_interval_samples = 8000 if fast else getattr(engine, "interval_samples", 48000)
             if hasattr(engine, "reset"):
                 await run(engine.reset)
             await ws.send_json(dict(type="ready", model=model_id, frame_bytes=640,
-                                    mode=session.mode, decoding=decoder))
+                                    mode=session.mode, decoding=decoder, cohere_fast=fast))
 
             aborted = False
             async def receive():
@@ -133,15 +142,26 @@ def create_app(engine=None):
 
             reader = asyncio.create_task(receive())
             async def decode(final, reason):
+                nonlocal last_partial
                 started = time.monotonic()
                 pcm = session.snapshot()
-                if hasattr(engine, "transcribe_live"):
+                context = (session.segment_id, getattr(engine, "language", None), pcm)
+                if final and reason == "finish" and last_partial and context == last_partial[0]:
+                    text = last_partial[1]
+                elif hasattr(engine, "transcribe_live"):
                     text = await run(engine.transcribe_live, pcm, final) if pcm else ""
                 else:
                     text = await run(engine.transcribe, pcm) if pcm else ""
                 # Suppress stale results after cancel/disconnect/backpressure errors.
                 if aborted:
                     return
+                if reason == "speech_pause" and not text.strip():
+                    return
+                if fast:
+                    # Even unchanged text may represent a newer PCM snapshot.
+                    last_partial = (context, text) if not final and text.strip() else None
+                    session.decode_interval_samples = 8000 if final else adaptive_samples(
+                        time.monotonic() - started, queue.qsize())
                 sent = final or text != session.previous
                 inference_ms = round((time.monotonic() - started) * 1000)
                 backlog_ms = queue.qsize() * 20

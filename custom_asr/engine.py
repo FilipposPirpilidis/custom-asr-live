@@ -5,7 +5,7 @@ import re
 import numpy as np
 
 MODEL = "beshkenadze/parakeet-ultra-mlx-fp16"
-DEFAULT_ENGINE = "parakeet-ultra"
+DEFAULT_ENGINE = "cohere-greek"
 LEGACY_ENGINE = "nemotron-unified"
 SUPPORTED_LANGUAGE_PROMPTS = ("auto", "el", "en")
 
@@ -68,7 +68,7 @@ class UnifiedEngine:
 class ParakeetUltraEngine:
     model_id = MODEL
     revision = "5acd3970b21853434afd56ed0c8f84a08a52cae8"
-    key = DEFAULT_ENGINE
+    key = "parakeet-ultra"
     # Existing HomeBuddy releases send this identifier on every session.
     legacy_model_keys = (LEGACY_ENGINE,)
     language_prompts = ("auto",)
@@ -176,7 +176,8 @@ class CohereEngine(ParakeetUltraEngine):
             raise ValueError("Cohere language must be auto, el or en")
         self.language = language
 
-    def load(self):
+    @staticmethod
+    def activate_runtime():
         import sys
         runtime = Path(__file__).resolve().parents[1] / ".cache" / "cohere-runtime"
         if not (runtime / "mlx_audio/stt/models/cohere_asr_v2").is_dir():
@@ -184,9 +185,16 @@ class CohereEngine(ParakeetUltraEngine):
         if "mlx_audio" in sys.modules:
             raise RuntimeError("Start Cohere in a fresh worker process")
         sys.path.insert(0, str(runtime))
+
+    @classmethod
+    def checkpoint(cls):
+        return cls.download()
+
+    def load(self):
+        self.activate_runtime()
         import mlx.core as mx
         from mlx_audio.stt import load
-        self.model = load(str(self.download()))
+        self.model = load(str(self.checkpoint()))
         self.array = mx.array
         self.transcribe(bytes(32000))
 
@@ -199,7 +207,25 @@ class CohereEngine(ParakeetUltraEngine):
         return self.model.generate(self.array(samples), language=self.language).text.strip()
 
 
+class GreekCohereEngine(CohereEngine):
+    key = DEFAULT_ENGINE
+    model_id = "Petrouil/cohere-transcribe-2.0-nano-greek"
+    revision = "f3802b55803913a14cb51a17a35ace18e2ae2881"
+    model_files = ("config.json", "model.safetensors", "processor_config.json", "tokenizer.json")
+
+    @classmethod
+    def checkpoint(cls):
+        from .greek import checkpoint
+        return checkpoint(cls)
+
+    @classmethod
+    def download(cls):
+        from .greek import prepare
+        return prepare(cls, super().download, CohereEngine)
+
+
 ENGINES = {
+    GreekCohereEngine.key: GreekCohereEngine,
     CohereEngine.key: CohereEngine,
     ParakeetUltraEngine.key: ParakeetUltraEngine,
     SopheaCanaryEngine.key: SopheaCanaryEngine,

@@ -26,14 +26,18 @@ The script generates 32 random bytes, writes a URL-safe token to `.secrets/asr-t
 
 ### 2. Start the worker
 
-For **Cohere Transcribe 2 Nano**, install its isolated runtime and download its weights once, then start the server:
+For the default **Cohere Greek Enhanced MLX 6-bit**, prepare the model locally, then start the server:
 
 ```sh
-/bin/sh scripts/setup-cohere.sh
-/bin/sh scripts/start-worker.sh cohere
+/bin/sh scripts/setup-cohere.sh cohere-greek
+/bin/sh scripts/start-worker.sh cohere-greek
 ```
 
-Keep this Terminal open. The setup script installs a [pinned MLX Audio build](https://github.com/Neywa-Labs/mlx-audio/tree/972abd575e6ac0e52026c4ced37bca1624ca50c7) under `.cache/cohere-runtime/`. It does not replace the version in `.venv`. The other three engines do not need this step.
+Keep this Terminal open. The setup script installs a [pinned MLX Audio build](https://github.com/Neywa-Labs/mlx-audio/tree/972abd575e6ac0e52026c4ced37bca1624ca50c7) under `.cache/cohere-runtime/`. It does not replace the version in `.venv`. Only the two Cohere engines need this runtime.
+
+Greek setup downloads [Petrouil’s Greek fine-tune at `f3802b55`](https://huggingface.co/Petrouil/cohere-transcribe-2.0-nano-greek/tree/f3802b55803913a14cb51a17a35ace18e2ae2881) and [Original at `b4962a7a`](https://huggingface.co/nativ-community/cohere-transcribe-2.0-nano-6bit/tree/b4962a7abc437c0664c56d85ea91719d0ca160e7). It checks SHA-256 for conversion inputs, uses Original’s config and tensor header as a layout reference, and quantizes Greek weights locally on CPU (affine 6-bit, groups of 64). It checks tensor names, shapes and types before publishing a separate `cohere-greek-<revision>-mlx-6bit` directory in the model cache. Keep space for both downloads and the conversion. Rerunning setup verifies the cached result. If validation fails, move the affected cache directory aside before retrying. No weights are bundled.
+
+For **Original only**, use `/bin/sh scripts/setup-cohere.sh cohere` and `/bin/sh scripts/start-worker.sh cohere`. Without arguments, setup and start use `ASR_MODEL` or `cohere-greek`.
 
 ### 3. Check readiness and authentication
 
@@ -61,11 +65,12 @@ PY
 
 ## Choose a model
 
-Stop the foreground worker with **Ctrl+C** before switching. Replace `MODEL` in `/bin/sh scripts/start-worker.sh MODEL` with one key below. With no argument, the script uses `ASR_MODEL` or defaults to `parakeet-ultra` for compatibility.
+Stop the foreground worker with **Ctrl+C** before switching. Replace `MODEL` in `/bin/sh scripts/start-worker.sh MODEL` with one key below. With no argument, the script uses `ASR_MODEL` or defaults to `cohere-greek`. If upgrading from the old default, pass `parakeet-ultra` explicitly to keep it.
 
 | Worker key | Checkpoint | Language and streaming |
 | --- | --- | --- |
-| `cohere` | [Cohere Transcribe 2 Nano, 6-bit](https://huggingface.co/nativ-community/cohere-transcribe-2.0-nano-6bit) | `auto`, `el`, `en`. Re-decodes the segment; run the setup script first. |
+| `cohere-greek` | [Cohere Greek Enhanced MLX 6-bit](https://huggingface.co/Petrouil/cohere-transcribe-2.0-nano-greek) | Default. `auto`, `el`, `en`. Run Greek setup first. |
+| `cohere` | [Cohere Original MLX 6-bit](https://huggingface.co/nativ-community/cohere-transcribe-2.0-nano-6bit) | `auto`, `el`, `en`. Re-decodes the segment; run the setup script first. |
 | `sophea-canary` | [Sophea-Canary BF16](https://huggingface.co/KIEFERSA/Sophea-Canary-ASR-mlx) | Greek by default. Set `ASR_SOPHEA_LANGUAGE=en` for English. Re-decodes the segment. |
 | `nemotron-unified` | [Nemotron Labs Unified ASR 0.6B BF16](https://huggingface.co/mlx-community/nemotron-labs-unified-asr-0.6b-bf16) | Incremental decoding with `auto`, `el`, `en` prompts. |
 | `parakeet-ultra` | [Parakeet Ultra FP16](https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16) | Automatic language detection. Re-decodes the segment. |
@@ -76,7 +81,9 @@ For example, to serve Greek with Sophea:
 ASR_SOPHEA_LANGUAGE=el /bin/sh scripts/start-worker.sh sophea-canary
 ```
 
-Each engine uses a pinned checkpoint. The first launch downloads missing weights to `.cache/models/`. Use `ASR_MODEL_CACHE` to change the weight cache. To prefetch an engine without starting the server, run `.venv/bin/python -m custom_asr.download MODEL`. After setup and download, `HF_HUB_OFFLINE=1` restricts model loading to cached files. For every engine, replace provisional text with the latest partial; do not concatenate revisions.
+Both Cohere models default to fast **manual** mode. The first partial is eligible after 500 ms of buffered audio. Later updates adapt to decode time and backlog. A natural pause can commit a segment before release. Append each final once, replace only the current partial, and wait for `done` after finish. Use `ASR_COHERE_FAST=0 /bin/sh scripts/start-worker.sh cohere-greek` to restore one-second polling without pause commits or result reuse. Automatic mode is unchanged.
+
+Each engine uses a pinned checkpoint. Prepare Cohere first as above; other engines download missing weights on first launch to `.cache/models/`. Use `ASR_MODEL_CACHE` to change the weight cache. To prefetch an engine without starting the server, run `.venv/bin/python -m custom_asr.download MODEL`. After setup and download, `HF_HUB_OFFLINE=1` restricts model loading to cached files. For every engine, replace provisional text with the latest partial; do not concatenate revisions.
 
 ## Test with your microphone
 
@@ -115,7 +122,7 @@ From a local checkout, install a system LaunchDaemon that runs as your macOS use
 /bin/bash scripts/switch-model.sh sophea
 ```
 
-All four worker keys are supported. Prepare Cohere before selecting it. A successful switch becomes the model used at the next boot. The switch keeps the configured host, port, and Sophea language. Check status with `sudo launchctl print system/local.custom-asr-live` and read `.run/boot-worker.log` for worker output. Restart with `sudo launchctl kickstart -k system/local.custom-asr-live`.
+All five worker keys are supported. Prepare Cohere before selecting it. A successful switch becomes the model used at the next boot. The switch keeps the configured host, port, Sophea language and `ASR_COHERE_FAST` setting. Check status with `sudo launchctl print system/local.custom-asr-live` and read `.run/boot-worker.log` for worker output. Restart with `sudo launchctl kickstart -k system/local.custom-asr-live`.
 
 ### Docker API gateway
 
@@ -127,10 +134,11 @@ On an Apple Silicon Mac with Docker Desktop running, `ASR_MODEL=sophea-canary ./
 | --- | --- | --- |
 | Parakeet Ultra FP16 | Automatic multilingual recognition, including Greek and English | [MLX conversion](https://huggingface.co/beshkenadze/parakeet-ultra-mlx-fp16) of [Moondream Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), CC BY 4.0 |
 | Sophea‑Canary BF16 | Greek or English, selected on the server | [KIEFERSA MLX checkpoint](https://huggingface.co/KIEFERSA/Sophea-Canary-ASR-mlx), based on [NVIDIA Canary‑1B‑v2](https://huggingface.co/nvidia/canary-1b-v2), CC BY 4.0 |
-| Cohere Transcribe 2 Nano 6-bit | Automatic, Greek or English | [nativ-community MLX checkpoint and license](https://huggingface.co/nativ-community/cohere-transcribe-2.0-nano-6bit) |
+| Cohere Greek Enhanced MLX 6-bit | Automatic, Greek or English | [Petrouil Greek fine-tune of Cohere Transcribe 2.0 Nano](https://huggingface.co/Petrouil/cohere-transcribe-2.0-nano-greek), converted locally using the nativ-community layout below |
+| Cohere Original MLX 6-bit | Automatic, Greek or English | [nativ-community MLX checkpoint and license](https://huggingface.co/nativ-community/cohere-transcribe-2.0-nano-6bit) |
 | NVIDIA Nemotron Labs Unified ASR 0.6B BF16 | Incremental decoding with automatic, Greek or English prompts | [mlx-community checkpoint and license](https://huggingface.co/mlx-community/nemotron-labs-unified-asr-0.6b-bf16) |
 
-Review the model cards linked above for all four weight licenses and any usage restrictions. The repository does not include model weights, a personal token, or recordings.
+Review the model cards linked above for the applicable weight licenses and any usage restrictions. The repository does not include model weights, a personal token, or recordings.
 
 ## Checks
 

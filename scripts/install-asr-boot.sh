@@ -2,11 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-case "${1:-parakeet-ultra}" in
+case "${1:-${ASR_MODEL:-cohere-greek}}" in
     sophea|sophea-canary) model=sophea-canary ;;
-    nemotron-unified|cohere) model=$1 ;;
+    nemotron-unified|cohere|cohere-greek) model=${1:-${ASR_MODEL:-cohere-greek}} ;;
     parakeet|parakeet-ultra) model=parakeet-ultra ;;
-    *) echo "Usage: $0 [sophea-canary|parakeet-ultra|nemotron-unified|cohere]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [sophea-canary|parakeet-ultra|nemotron-unified|cohere|cohere-greek]" >&2; exit 2 ;;
 esac
 if (( EUID == 0 )); then
     echo "Run this as your macOS user. The script uses sudo to install the service." >&2
@@ -22,7 +22,7 @@ if [[ ! -x "$python" ]]; then
     echo "Run uv sync --locked --python 3.12 first." >&2
     exit 1
 fi
-if [[ "$model" == cohere && ! -d .cache/cohere-runtime/mlx_audio/stt/models/cohere_asr_v2 ]]; then
+if [[ ( "$model" == cohere || "$model" == cohere-greek ) && ! -d .cache/cohere-runtime/mlx_audio/stt/models/cohere_asr_v2 ]]; then
     echo "Run /bin/sh scripts/setup-cohere.sh before installing Cohere." >&2
     exit 1
 fi
@@ -84,6 +84,9 @@ env = old.get("EnvironmentVariables", {})
 host = os.getenv("ASR_HOST", env.get("ASR_HOST", "127.0.0.1"))
 port = int(os.getenv("ASR_PORT", env.get("ASR_PORT", "8768")))
 language = os.getenv("ASR_SOPHEA_LANGUAGE", env.get("ASR_SOPHEA_LANGUAGE", "el"))
+fast = os.getenv("ASR_COHERE_FAST", env.get("ASR_COHERE_FAST", "1"))
+if fast not in ("0", "1"):
+    raise SystemExit("Use ASR_COHERE_FAST=0 or 1.")
 if not 1 <= port <= 65535 or language not in ("el", "en"):
     raise SystemExit("Use a port from 1–65535 and a Sophea language of el or en.")
 cache = str(Path(os.getenv("ASR_MODEL_CACHE", env.get("ASR_MODEL_CACHE", str(root / ".cache/models")))).resolve())
@@ -93,7 +96,7 @@ job = {
     "ProgramArguments": ["/bin/sh", str(root / "scripts/start-worker.sh")],
     "EnvironmentVariables": {
         "HOME": str(Path.home()), "ASR_MODEL": model, "ASR_HOST": host, "ASR_PORT": str(port),
-        "ASR_SOPHEA_LANGUAGE": language, "ASR_MODEL_CACHE": cache, "HF_HUB_OFFLINE": "1",
+        "ASR_COHERE_FAST": fast, "ASR_SOPHEA_LANGUAGE": language, "ASR_MODEL_CACHE": cache, "HF_HUB_OFFLINE": "1",
         "ASR_TOKEN_FILE": str(root / ".secrets/asr-token"),
     },
     "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 15,

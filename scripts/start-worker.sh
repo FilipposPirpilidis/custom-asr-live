@@ -2,14 +2,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 if [ "$#" -gt 1 ]; then
-    echo "Usage: $0 [sophea-canary|parakeet-ultra|nemotron-unified|cohere]" >&2
+    echo "Usage: $0 [sophea-canary|parakeet-ultra|nemotron-unified|cohere|cohere-greek]" >&2
     exit 2
 fi
 if [ ! -x ./.venv/bin/python ]; then
     echo "Run uv sync --locked --python 3.12 first." >&2
     exit 1
 fi
-export ASR_MODEL="${1:-${ASR_MODEL:-parakeet-ultra}}"
+export ASR_MODEL="${1:-${ASR_MODEL:-cohere-greek}}"
 if [ -z "${ASR_TOKEN:-}" ]; then
     export ASR_TOKEN_FILE="${ASR_TOKEN_FILE:-$PWD/.secrets/asr-token}"
 fi

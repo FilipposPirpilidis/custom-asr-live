@@ -12,7 +12,7 @@ Browser WebSocket clients cannot set custom headers. Send protocols `homebuddy-a
 
 ## GET /health
 
-Public status: `ready`, `busy`, `model`, `available_models`, `available_decoders`, `target_languages`, `browser_auth_required`. Gateway returns 503 when the worker cannot be reached. No token is returned.
+Public status: `ready`, `busy`, `model`, `available_models`, `available_decoders`, `target_languages`, `browser_auth_required`, `cohere_fast_manual` (fast manual mode available). Gateway returns 503 when the worker cannot be reached. No token is returned.
 
 ## GET /v1/models
 
@@ -27,10 +27,10 @@ Authenticated discovery. Returns the loaded model first, followed by any legacy 
 {"type":"start","audio_format":"pcm_s16le","sample_rate":16000,"channels":1,"mode":"manual","silence_ms":800}
 ```
 
-Omit `model` and `language` to use the worker settings. Cohere, Parakeet Ultra and Sophea accept `nemotron-unified` as a compatibility alias for older HomeBuddy clients. Cohere and Nemotron accept `auto`, `el` or `en` as the language hint. Parakeet uses automatic multilingual recognition. Sophea uses the server’s `ASR_SOPHEA_LANGUAGE`. Omitted mode defaults to `auto`; use `manual` for hold-to-speak. `silence_ms` must be an integer 300–3000. The `ready` event identifies the actual checkpoint.
+Omit `model` and `language` to use the worker settings. Both Cohere models (`cohere-greek` by default, `cohere` for Original), Parakeet Ultra and Sophea accept `nemotron-unified` as a compatibility alias for older HomeBuddy clients. Cohere and Nemotron accept `auto`, `el` or `en` as the language hint. Parakeet uses automatic multilingual recognition. Sophea uses the server’s `ASR_SOPHEA_LANGUAGE`. Omitted mode defaults to `auto`; use `manual` for hold-to-speak. `silence_ms` must be an integer 300–3000. The `ready` event identifies the actual checkpoint.
 
 ```json
-{"type":"ready","model":"beshkenadze/parakeet-ultra-mlx-fp16","frame_bytes":640,"mode":"manual","decoding":"buffered-streaming"}
+{"type":"ready","model":"Petrouil/cohere-transcribe-2.0-nano-greek","cohere_fast":true,"frame_bytes":640,"mode":"manual","decoding":"buffered-streaming"}
 ```
 
 3. Send binary frames of **exactly 640 bytes**: 320 signed little-endian 16-bit samples, 16kHz, mono, 20ms. No WAV header, base64, LC3 or Opus. Decode/resample glasses audio before sending. Keep sending captured silence if waiting in a session; 30 seconds without any message times out. Pad the last incomplete PCM frame with zeros.
@@ -42,7 +42,10 @@ Omit `model` and `language` to use the worker settings. Cohere, Parakeet Ultra a
 
 A partial is the **complete current segment**, not a text delta. Replace that segment's provisional text. `final` has the same fields: commit it once, clearing its provisional text. Finals may have empty text for silence. Track `(connection, segment_id, revision)`; IDs restart for each connection. Never append each partial or concatenate a final with its previous partial.
 
-`reason` is `partial`, `silence`, `segment_limit`, or `finish`.
+`ready.cohere_fast` is true only for fast manual Cohere sessions (default for both variants; disable with `ASR_COHERE_FAST=0`). The initial partial threshold is 500 ms; subsequent thresholds are twice the larger of decode time and queued audio, bounded to 500–1500 ms. These are audio thresholds, not delivery guarantees. Finish can reuse a nonempty partial only for identical audio, segment and language.
+
+`reason` is `partial`, `silence`, `speech_pause`, `segment_limit`, or `finish`.
+- `speech_pause`: fast manual mode tries to commit at 360 ms of silence if the buffered segment is at least four seconds long. Empty results keep the audio for later decoding. A pause final does not end the turn or send `endpoint`. Keep streaming and accumulate all finals through `done`.
 - `endpoint`: auto-mode silence boundary after a final; the socket stays open for further speech.
 - A `segment_limit` final commits part of an ongoing utterance. Cohere, Nemotron and Parakeet use a 20-second cap. Sophea prefers a short pause after eight seconds and caps the segment at twelve seconds. The session stays open.
 - `done`: Finish completed. No more transcripts; socket closes normally.

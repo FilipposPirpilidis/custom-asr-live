@@ -1,7 +1,7 @@
 [project]
 name = "homebuddy-custom-asr"
 version = "0.1.0"
-description = "Experimental local Greek/English streaming ASR backend for HomeBuddy"
+description = "Local Greek/English streaming ASR backend for HomeBuddy"
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "fastapi>=0.115,<1",

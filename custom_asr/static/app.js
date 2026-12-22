@@ -1,7 +1,8 @@
 const $=id=>document.getElementById(id);
 let current=null, serverReady=false, historyCount=0, modelKey='';
 const models={
-  'cohere': {name:'Cohere Transcribe 2 Nano 6-bit', hint:'Automatic, Greek, or English recognition. Partials can change.'},
+  'cohere-greek': {name:'Cohere Greek Enhanced MLX 6-bit', hint:'Automatic, Greek, or English recognition. Partials can change.'},
+  'cohere': {name:'Cohere Original MLX 6-bit', hint:'Automatic, Greek, or English recognition. Partials can change.'},
   'parakeet-ultra': {name:'Parakeet Ultra FP16', hint:'Automatic multilingual recognition, including Greek and English.'},
   'sophea-canary': {name:'Sophea-Canary BF16', hint:'Greek or English, configured on the server.'},
   'nemotron-unified': {name:'Nemotron Labs Unified', hint:'Automatic, Greek, or English recognition.'}

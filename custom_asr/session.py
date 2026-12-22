@@ -6,7 +6,7 @@ class Session:
     FRAME_BYTES = 640  # 20ms, signed little-endian 16-bit, 16kHz mono
     MAX_SECONDS = 20
 
-    def __init__(self, mode="auto", silence_ms=800, *, short_segments=False):
+    def __init__(self, mode="auto", silence_ms=800, *, short_segments=False, finalize_on_pause=False):
         if mode not in ("auto", "manual"):
             raise ValueError("mode must be auto or manual")
         if type(silence_ms) is not int or not 300 <= silence_ms <= 3000:
@@ -14,6 +14,7 @@ class Session:
         self.mode = mode
         self.silence_ms = silence_ms
         self.short_segments = short_segments
+        self.finalize_on_pause = finalize_on_pause and mode == "manual"
         self.segment_limit_bytes = (12 if short_segments else self.MAX_SECONDS) * 32000
         self.awaiting_endpoint = False
         self.buffer = bytearray()
@@ -53,6 +54,9 @@ class Session:
             return "silence"
         if len(self.buffer) >= self.segment_limit_bytes:
             return "segment_limit"
+        # Try once per pause. An empty decode keeps the segment open.
+        if self.finalize_on_pause and len(self.buffer) >= 4 * 32000 and self.silence == 360:
+            return "speech_pause"
         if self.short_segments and len(self.buffer) >= 8 * 32000 and self.silence >= 240:
             return "segment_limit"
         if len(self.buffer) >= 16000 and self.samples - self.last_decode >= self.decode_interval_samples:
